@@ -1,8 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import "./App.css";
 
-const API = "http://localhost:5000/api";
-const WS = "ws://localhost:5000/ws?matchId=demo";
+const BASE_URL = import.meta.env.VITE_API_URL || "http://localhost:5000";
+
+const API = `${BASE_URL}/api`;
+
+const WS = `${BASE_URL.replace(/^http/, "ws")}/ws?matchId=demo`;
 
 function App() {
   const [match, setMatch] = useState(null);
