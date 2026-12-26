@@ -28,14 +28,21 @@ const calculatePoints = (predicted, actual) => {
     return difference === 1 ? 3 : 0;
 };
 
-// Score Completed Over
-const scoreCompletedOver = async (matchId, innings, completedOver) => {
+// Score completed or interrupted over
+const scoreCompletedOver = async (
+    matchId,
+    innings,
+    overIndex,
+    predictionOver
+) => {
     try {
         const balls = await Ball.find({
             matchId,
             innings,
-            over: completedOver - 1
+            over: overIndex
         });
+
+        if (balls.length === 0) return;
 
         const totalRuns = balls.reduce(
             (total, ball) => total + ball.runs,
@@ -47,7 +54,7 @@ const scoreCompletedOver = async (matchId, innings, completedOver) => {
         const predictions = await Prediction.find({
             matchId,
             innings,
-            over: completedOver,
+            over: predictionOver,
             status: "PENDING"
         });
 
@@ -67,12 +74,50 @@ const scoreCompletedOver = async (matchId, innings, completedOver) => {
         }
 
         console.log(
-            `Over ${completedOver} Completed | Runs: ${totalRuns} | Bucket: ${actualBucket}`
+            `Over ${predictionOver} Scored | Runs: ${totalRuns} | Bucket: ${actualBucket}`
         );
 
     } catch (error) {
         console.error("Prediction Scoring Error:", error.message);
     }
+};
+
+// Start next innings without deleting old data
+const startNextInnings = async (match) => {
+    const legalBalls = match.score.legalBalls;
+
+    // Score an unfinished over when innings ends due to 10 wickets
+    if (legalBalls % 6 !== 0) {
+        const overIndex = Math.floor(legalBalls / 6);
+        const predictionOver = overIndex + 1;
+
+        await scoreCompletedOver(
+            "demo",
+            match.currentInnings,
+            overIndex,
+            predictionOver
+        );
+    }
+
+    console.log(
+        `Innings ${match.currentInnings} Completed: ${match.score.runs}/${match.score.wickets}`
+    );
+
+    // Increase innings to keep prediction records unique
+    match.currentInnings += 1;
+
+    // Reset only current innings score
+    match.score = {
+        runs: 0,
+        wickets: 0,
+        legalBalls: 0
+    };
+
+    match.status = "LIVE";
+
+    await match.save();
+
+    console.log(`Innings ${match.currentInnings} Started!`);
 };
 
 // Generate Ball
@@ -82,16 +127,26 @@ const generateBall = async () => {
             matchId: "demo"
         });
 
-        if (!match || match.status !== "LIVE") return;
+        if (!match) {
+            console.log("Demo match not found!");
+            return;
+        }
 
+        // Restart an already completed demo match
+        if (match.status === "COMPLETED") {
+            console.log("Restarting completed demo match...");
+            await startNextInnings(match);
+            return;
+        }
+
+        if (match.status !== "LIVE") return;
+
+        // Start next innings after 10 wickets or 20 overs
         if (
             match.score.wickets >= 10 ||
             match.score.legalBalls >= 120
         ) {
-            match.status = "COMPLETED";
-            await match.save();
-
-            console.log("Match Completed!");
+            await startNextInnings(match);
             return;
         }
 
@@ -122,7 +177,6 @@ const generateBall = async () => {
 
         const nextSeq = match.lastSeq + 1;
 
-        // Generate Commentary
         const commentary = generateCommentary({
             runs: outcome.runs,
             wicket: outcome.wicket
@@ -154,19 +208,21 @@ const generateBall = async () => {
         await match.save();
 
         console.log(
-            `Ball ${ball.seq}: ${ball.runs} run(s) | Score: ${match.score.runs}/${match.score.wickets}`
+            `Innings ${match.currentInnings} | Ball ${ball.seq}: ${ball.runs} run(s) | Score: ${match.score.runs}/${match.score.wickets}`
         );
 
-        console.log("AI Commentary:", commentary);
+        console.log("Commentary:", commentary);
 
         broadcastBall(ball);
 
+        // Score prediction after every completed over
         if (match.score.legalBalls % 6 === 0) {
             const completedOver = match.score.legalBalls / 6;
 
             await scoreCompletedOver(
                 "demo",
                 match.currentInnings,
+                completedOver - 1,
                 completedOver
             );
         }

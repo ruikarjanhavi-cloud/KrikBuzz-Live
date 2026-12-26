@@ -46,18 +46,17 @@ const createPrediction = async (req, res) => {
 
         const legalBalls = match.score.legalBalls;
 
-        // Prediction allowed only at the beginning of an over
-        if (legalBalls % 6 !== 0) {
-            return res.status(400).json({
-                message: "Prediction is locked. Wait for the next over."
-            });
-        }
+        // Allow prediction for the upcoming over only
+       const targetOver =
+    legalBalls === 0
+        ? 1
+        : legalBalls % 6 === 0
+            ? Math.floor(legalBalls / 6) + 1
+            : Math.floor(legalBalls / 6) + 2;
 
-        const currentOver = Math.floor(legalBalls / 6) + 1;
-
-        if (over !== currentOver) {
+        if (over !== targetOver) {
             return res.status(400).json({
-                message: `Prediction is allowed only for over ${currentOver}`
+                message: `Prediction is allowed only for upcoming over ${targetOver}`
             });
         }
 
